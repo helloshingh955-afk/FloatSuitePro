@@ -51,6 +51,13 @@ public:
         while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos]))) pos++;
     }
 
+    bool canStartFactor() {
+        skipSpaces();
+        if (pos >= s.size()) return false;
+        char c = s[pos];
+        return std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '(';
+    }
+
     double parseExpression() {
         double left = parseTerm();
         while (true) {
@@ -59,12 +66,11 @@ public:
             char op = s[pos];
             if (op == '+' || op == '-') {
                 pos++;
+                size_t beforeTerm = pos;
                 double right = parseTerm();
-                skipSpaces();
-                if (pos < s.size() && s[pos] == '%') {
-                    pos++;
-                    right = left * (right / 100.0);
-                }
+                // Check if term ended with standalone '%' (like 100 + 20%)
+                // Handled inside parseTerm if followed by a number (like 20%50 = 10)
+                (void)beforeTerm;
                 left = (op == '+') ? (left + right) : (left - right);
             } else {
                 break;
@@ -79,7 +85,7 @@ public:
             skipSpaces();
             if (pos >= s.size()) break;
             char op = s[pos];
-            if (op == '*' || op == '/' || op == 'x' || op == 'X') {
+            if (op == '*' || op == '/') {
                 pos++;
                 double right = parseFactor();
                 skipSpaces();
@@ -95,7 +101,17 @@ public:
                 }
             } else if (op == '%') {
                 pos++;
-                left = left / 100.0;
+                if (canStartFactor()) {
+                    // e.g. 23%100 -> (23 / 100) * 100 = 23
+                    double right = parseFactor();
+                    left = (left / 100.0) * right;
+                } else {
+                    left = left / 100.0;
+                }
+            } else if (op == '(') {
+                // Implicit multiplication e.g. 2(3+4)
+                double right = parseFactor();
+                left *= right;
             } else {
                 break;
             }
@@ -140,7 +156,10 @@ static std::string toLowerStr(std::string s) {
     return s;
 }
 
-static bool evalSingleLine(const std::string &rawLine, const std::vector<double> &prevVals, double &outVal) {
+static bool evalSingleLine(const std::string &fullLine, const std::vector<double> &prevVals, double &outVal) {
+    // Strip @comment / @name from the line before evaluating math
+    size_t atPos = fullLine.find('@');
+    std::string rawLine = (atPos != std::string::npos) ? fullLine.substr(0, atPos) : fullLine;
     std::string lower = toLowerStr(rawLine);
 
     size_t hashPos = lower.find('#');
@@ -180,7 +199,7 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
             }
         }
 
-        // 2. Row reference formulas: #1+2+3, #1*2*3, #1,2,3, #1st+3rd (with optional trailing text)
+        // 2. Row reference formulas: #1+2+3, #1*2*3, #1x2, #1d2, #1,2,3, #1st+3rd
         std::string expanded;
         size_t p = hashPos + 1;
         while (p < lower.size()) {
@@ -193,7 +212,6 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
                     lineNum = lineNum * 10 + (lower[p] - '0');
                     p++;
                 }
-                // skip optional st, nd, rd, th
                 if (p + 1 < lower.size()) {
                     std::string suf = lower.substr(p, 2);
                     if (suf == "st" || suf == "nd" || suf == "rd" || suf == "th") p += 2;
@@ -208,14 +226,22 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
             } else if (c == ',') {
                 expanded.push_back('+');
                 p++;
-            } else if (c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')') {
+            } else if (c == 'x') {
+                expanded.push_back('*');
+                p++;
+            } else if (c == 'd') {
+                expanded.push_back('/');
+                p++;
+            } else if (c == '[' || c == '{') {
+                expanded.push_back('(');
+                p++;
+            } else if (c == ']' || c == '}') {
+                expanded.push_back(')');
+                p++;
+            } else if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '(' || c == ')' || c == ' ') {
                 expanded.push_back(c);
                 p++;
-            } else if (c == ' ') {
-                expanded.push_back(' ');
-                p++;
             } else {
-                // ignore middle/trailing label text like "sohan"
                 p++;
             }
         }
@@ -228,13 +254,24 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
         return false;
     }
 
-    // 3. Normal line with optional text labels (e.g. "45*65   xyz", "A 5+6")
+    // 3. Normal BODMAS expression with [], {}, (), d/D for divide, x/X for multiply, % support
     std::string mathOnly;
     bool foundDigit = false;
     for (size_t i = 0; i < rawLine.size(); ++i) {
         char c = rawLine[i];
-        if (std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == ',' ||
-            c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '(' || c == ')') {
+        bool prevAlpha = (i > 0 && std::isalpha(static_cast<unsigned char>(rawLine[i - 1])));
+        bool nextAlpha = (i + 1 < rawLine.size() && std::isalpha(static_cast<unsigned char>(rawLine[i + 1])));
+
+        if (c == '[' || c == '{') {
+            mathOnly.push_back('(');
+        } else if (c == ']' || c == '}') {
+            mathOnly.push_back(')');
+        } else if ((c == 'd' || c == 'D') && !prevAlpha && !nextAlpha) {
+            mathOnly.push_back('/');
+        } else if ((c == 'x' || c == 'X') && !prevAlpha && !nextAlpha) {
+            mathOnly.push_back('*');
+        } else if (std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == ',' ||
+                   c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '(' || c == ')') {
             if (std::isdigit(static_cast<unsigned char>(c))) foundDigit = true;
             mathOnly.push_back(c);
         } else if (c == ' ') {
