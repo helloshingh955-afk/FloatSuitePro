@@ -59,14 +59,12 @@ public:
             char op = s[pos];
             if (op == '+' || op == '-') {
                 pos++;
-                size_t savePos = pos;
                 double right = parseTerm();
                 skipSpaces();
                 if (pos < s.size() && s[pos] == '%') {
                     pos++;
                     right = left * (right / 100.0);
                 }
-                (void)savePos;
                 left = (op == '+') ? (left + right) : (left - right);
             } else {
                 break;
@@ -145,9 +143,9 @@ static std::string toLowerStr(std::string s) {
 static bool evalSingleLine(const std::string &rawLine, const std::vector<double> &prevVals, double &outVal) {
     std::string lower = toLowerStr(rawLine);
 
-    // 1. Check range syntax like #12to30 add / sum / avg / mul
     size_t hashPos = lower.find('#');
     if (hashPos != std::string::npos) {
+        // 1. Range syntax: #12to30 add / sum / avg / mul
         size_t toPos = lower.find("to", hashPos);
         if (toPos != std::string::npos) {
             int startLine = 0, endLine = 0;
@@ -182,54 +180,43 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
             }
         }
 
-        // 2. Line reference expressions like #1st+3rd or #1+#3 or #2*5
+        // 2. Row reference formulas: #1+2+3, #1*2*3, #1,2,3, #1st+3rd (with optional trailing text)
         std::string expanded;
-        size_t p = hashPos;
+        size_t p = hashPos + 1;
         while (p < lower.size()) {
-            if (lower[p] == '#') {
+            char c = lower[p];
+            if (c == '#') {
                 p++;
+            } else if (std::isdigit(static_cast<unsigned char>(c))) {
                 int lineNum = 0;
                 while (p < lower.size() && std::isdigit(static_cast<unsigned char>(lower[p]))) {
                     lineNum = lineNum * 10 + (lower[p] - '0');
                     p++;
                 }
-                // skip st, nd, rd, th
-                while (p < lower.size() && std::isalpha(static_cast<unsigned char>(lower[p]))) p++;
+                // skip optional st, nd, rd, th
+                if (p + 1 < lower.size()) {
+                    std::string suf = lower.substr(p, 2);
+                    if (suf == "st" || suf == "nd" || suf == "rd" || suf == "th") p += 2;
+                }
                 if (lineNum >= 1 && lineNum - 1 < static_cast<int>(prevVals.size()) && !std::isnan(prevVals[lineNum - 1])) {
-                    expanded += std::to_string(prevVals[lineNum - 1]);
+                    std::ostringstream oss;
+                    oss << std::fixed << std::setprecision(6) << prevVals[lineNum - 1];
+                    expanded += oss.str();
                 } else {
                     expanded += "0";
                 }
-            } else if (std::isdigit(static_cast<unsigned char>(lower[p])) &&
-                       (p + 1 < lower.size() && std::isalpha(static_cast<unsigned char>(lower[p + 1])))) {
-                // handles "3rd" after "+" without second '#'
-                size_t k = p;
-                int lineNum = 0;
-                while (k < lower.size() && std::isdigit(static_cast<unsigned char>(lower[k]))) {
-                    lineNum = lineNum * 10 + (lower[k] - '0');
-                    k++;
-                }
-                std::string suffix;
-                while (k < lower.size() && std::isalpha(static_cast<unsigned char>(lower[k]))) {
-                    suffix.push_back(lower[k]);
-                    k++;
-                }
-                if (suffix == "st" || suffix == "nd" || suffix == "rd" || suffix == "th") {
-                    p = k;
-                    if (lineNum >= 1 && lineNum - 1 < static_cast<int>(prevVals.size()) && !std::isnan(prevVals[lineNum - 1])) {
-                        expanded += std::to_string(prevVals[lineNum - 1]);
-                    } else {
-                        expanded += "0";
-                    }
-                } else {
-                    expanded.push_back(lower[p++]);
-                }
+            } else if (c == ',') {
+                expanded.push_back('+');
+                p++;
+            } else if (c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')') {
+                expanded.push_back(c);
+                p++;
+            } else if (c == ' ') {
+                expanded.push_back(' ');
+                p++;
             } else {
-                char c = lower[p++];
-                if (std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '+' || c == '-' ||
-                    c == '*' || c == '/' || c == '%' || c == '(' || c == ')' || c == ' ') {
-                    expanded.push_back(c);
-                }
+                // ignore middle/trailing label text like "sohan"
+                p++;
             }
         }
         ExprParser parser(expanded);
@@ -241,7 +228,7 @@ static bool evalSingleLine(const std::string &rawLine, const std::vector<double>
         return false;
     }
 
-    // 3. Normal line with optional text labels (e.g. "A 5+6", "45*46", "22,000 nutan")
+    // 3. Normal line with optional text labels (e.g. "45*65   xyz", "A 5+6")
     std::string mathOnly;
     bool foundDigit = false;
     for (size_t i = 0; i < rawLine.size(); ++i) {

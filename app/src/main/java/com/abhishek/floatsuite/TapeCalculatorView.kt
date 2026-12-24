@@ -27,13 +27,13 @@ class TapeCalculatorView(
     init {
         orientation = VERTICAL
         setBackgroundColor(Color.parseColor("#1E1E24"))
-        setPadding(16, 12, 16, 12)
+        setPadding(10, 4, 10, 6)
 
-        // Top toolbar: Page switcher, New Page, Copy All
+        // Ultra-slim single-row toolbar
         val topBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 10)
+            setPadding(0, 0, 0, 4)
         }
 
         val btnPrev = makeSmallBtn("◀") {
@@ -52,14 +52,20 @@ class TapeCalculatorView(
         }
 
         pageLabel.apply {
-            setTextColor(Color.parseColor("#E2E8F0"))
-            textSize = 13f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11f
             setTypeface(null, Typeface.BOLD)
-            setPadding(12, 0, 12, 0)
+            setPadding(6, 0, 6, 0)
         }
 
         val spacer = Space(context).apply {
             layoutParams = LayoutParams(0, 1, 1f)
+        }
+
+        // Middle-text button: inserts spacing so user can type text right in the middle
+        val btnMidText = makeSmallBtn("↔️") {
+            val pos = editor.selectionStart.coerceAtLeast(0)
+            editor.text.insert(pos, "      ")
         }
 
         val btnNewPage = makeSmallBtn("📄+") {
@@ -68,7 +74,7 @@ class TapeCalculatorView(
             currentPageIndex = pages.lastIndex
             AppPrefs.saveCalcPages(context, pages)
             loadCurrent()
-            Toast.makeText(context, "New Page #${currentPageIndex + 1}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Page #${currentPageIndex + 1}", Toast.LENGTH_SHORT).show()
         }
 
         val btnCopy = makeSmallBtn("📋") {
@@ -82,27 +88,18 @@ class TapeCalculatorView(
             }
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("CalcWorksheet", sb.toString().trimEnd()))
-            Toast.makeText(context, "Worksheet copied!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Copied!", Toast.LENGTH_SHORT).show()
         }
 
         topBar.addView(btnPrev)
         topBar.addView(pageLabel)
         topBar.addView(btnNext)
         topBar.addView(spacer)
+        topBar.addView(btnMidText)
         topBar.addView(btnNewPage)
         topBar.addView(btnCopy)
         addView(topBar)
 
-        // Hint bar
-        val hintBar = TextView(context).apply {
-            text = "e.g. 45*46  |  A 5+6  |  #1st+3rd  |  #1to5 add"
-            textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(4, 0, 4, 8)
-        }
-        addView(hintBar)
-
-        // Scrollable 3-column worksheet (Line# | Input | Live Result)
         val scroll = ScrollView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
             isFillViewport = true
@@ -115,23 +112,23 @@ class TapeCalculatorView(
 
         lineNumView.apply {
             setTextColor(Color.parseColor("#64748B"))
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.MONOSPACE
             gravity = Gravity.END
-            setPadding(4, 8, 10, 8)
+            setPadding(2, 4, 8, 4)
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
         }
 
         editor.apply {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#475569"))
-            hint = "45*46\nA 5+6\n#1st+2nd"
-            textSize = 15f
+            hint = "45*46\n#1+2+3"
+            textSize = 14f
             typeface = Typeface.MONOSPACE
             background = null
             gravity = Gravity.TOP or Gravity.START
-            setPadding(4, 8, 8, 8)
-            layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1.4f)
+            setPadding(2, 4, 6, 4)
+            layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1.5f)
             setOnTouchListener { _, _ ->
                 onRequestFocus?.invoke()
                 false
@@ -140,12 +137,12 @@ class TapeCalculatorView(
 
         resultView.apply {
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             gravity = Gravity.TOP or Gravity.END
-            setPadding(8, 8, 6, 8)
-            layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            setPadding(6, 4, 4, 4)
+            layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.9f)
         }
 
         rowContainer.addView(lineNumView)
@@ -168,12 +165,12 @@ class TapeCalculatorView(
     private fun makeSmallBtn(label: String, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             text = label
-            textSize = 14f
+            textSize = 12f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#334155"))
-            setPadding(18, 8, 18, 8)
+            setPadding(12, 4, 12, 4)
             val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            lp.setMargins(6, 0, 6, 0)
+            lp.setMargins(4, 0, 4, 0)
             layoutParams = lp
             setOnClickListener { onClick() }
         }
@@ -187,7 +184,7 @@ class TapeCalculatorView(
     }
 
     private fun loadCurrent() {
-        pageLabel.text = "Page ${currentPageIndex + 1}/${pages.size}"
+        pageLabel.text = "${currentPageIndex + 1}/${pages.size}"
         editor.setText(pages[currentPageIndex])
         editor.setSelection(editor.text.length)
         recalculate()

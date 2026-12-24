@@ -13,15 +13,14 @@ import android.view.*
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class FloatingService : Service() {
 
     companion object {
         const val ACTION_SYNC = "com.abhishek.floatsuite.SYNC"
-        const val ACTION_TOGGLE_ANNOT = "com.abhishek.floatsuite.TOGGLE_ANNOT"
-        const val ACTION_TOGGLE_GOOGLE = "com.abhishek.floatsuite.TOGGLE_GOOGLE"
-        const val ACTION_TOGGLE_NOTES = "com.abhishek.floatsuite.TOGGLE_NOTES"
-        const val ACTION_TOGGLE_CALC = "com.abhishek.floatsuite.TOGGLE_CALC"
         const val ACTION_STOP = "com.abhishek.floatsuite.STOP"
         private const val CH_ID = "floatsuite_channel"
     }
@@ -37,6 +36,8 @@ class FloatingService : Service() {
 
     private var googleWin: View? = null
     private var notesWin: View? = null
+    private var activeNoteEdit: EditText? = null
+    private var activeNoteFolder: String = "Note"
     private var calcWin: View? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -68,11 +69,6 @@ class FloatingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_SYNC -> syncModules()
-            ACTION_TOGGLE_ANNOT -> if (annotCanvas == null) openAnnotation() else closeAnnotation()
-            ACTION_TOGGLE_GOOGLE -> if (googleWin == null) openGoogleWindow() else closeGoogleWindow()
-            ACTION_TOGGLE_NOTES -> if (notesWin == null) openNotesWindow() else closeNotesWindow()
-            ACTION_TOGGLE_CALC -> if (calcWin == null) openCalcWindow() else closeCalcWindow()
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
@@ -85,18 +81,10 @@ class FloatingService : Service() {
     private fun syncModules() {
         dockView?.let { safeRemove(it); dockView = null }
         buildSideDock()
-
-        if (AppPrefs.isFloatOn(this)) {
-            if (annotCanvas == null) openAnnotation()
-        } else {
-            closeAnnotation()
-        }
-
-        if (AppPrefs.isCalcOn(this)) {
-            if (calcWin == null) openCalcWindow()
-        } else {
-            closeCalcWindow()
-        }
+        if (!AppPrefs.isFloatOn(this)) closeAnnotation()
+        if (!AppPrefs.isGoogleOn(this)) closeGoogleWindow()
+        if (!AppPrefs.isNotesOn(this)) closeNotesWindow()
+        if (!AppPrefs.isCalcOn(this)) closeCalcWindow()
     }
 
     private fun overlayParams(w: Int, h: Int, focusable: Boolean = false): WindowManager.LayoutParams {
@@ -116,26 +104,27 @@ class FloatingService : Service() {
     private fun getWindowDimensions(): Pair<Int, Int> {
         val dm = resources.displayMetrics
         return when (AppPrefs.getWindowSize(this)) {
-            0 -> Pair((dm.widthPixels * 0.94f).toInt(), (dm.heightPixels * 0.78f).toInt()) // Full
-            2 -> Pair((dm.widthPixels * 0.75f).toInt(), (dm.heightPixels * 0.40f).toInt()) // Compact
-            else -> Pair((dm.widthPixels * 0.88f).toInt(), (dm.heightPixels * 0.56f).toInt()) // Half
+            0 -> Pair((dm.widthPixels * 0.94f).toInt(), (dm.heightPixels * 0.78f).toInt())
+            2 -> Pair((dm.widthPixels * 0.75f).toInt(), (dm.heightPixels * 0.40f).toInt())
+            else -> Pair((dm.widthPixels * 0.88f).toInt(), (dm.heightPixels * 0.56f).toInt())
         }
     }
 
-    private fun makeRoundedBg(color: Int, radius: Float = 24f): GradientDrawable {
+    private fun makeRoundedBg(color: Int, radius: Float = 20f): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = radius
         }
     }
 
-    private fun makeDragHandle(targetView: View, params: WindowManager.LayoutParams): View {
+    // Ultra-slim 30% drag handle
+    private fun makeSlimDragHandle(targetView: View, params: WindowManager.LayoutParams): View {
         val handleContainer = FrameLayout(this).apply {
-            setPadding(0, 14, 0, 14)
+            setPadding(0, 5, 0, 5)
         }
         val pill = View(this).apply {
-            background = makeRoundedBg(Color.parseColor("#94A3B8"), 12f)
-            layoutParams = FrameLayout.LayoutParams(120, 10, Gravity.CENTER)
+            background = makeRoundedBg(Color.parseColor("#94A3B8"), 8f)
+            layoutParams = FrameLayout.LayoutParams(90, 6, Gravity.CENTER)
         }
         handleContainer.addView(pill)
 
@@ -164,7 +153,7 @@ class FloatingService : Service() {
         return handleContainer
     }
 
-    // 1. RIGHT-EDGE SIDE DOCK (G, N, L, X)
+    // 1. RIGHT-EDGE DOCK (40% slimmer horizontally = 38px, only shows enabled modules)
     private fun buildSideDock() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -174,22 +163,27 @@ class FloatingService : Service() {
         fun addTab(letter: String, bgHex: String, textHex: String, onClick: () -> Unit) {
             val tv = TextView(this).apply {
                 text = letter
-                textSize = 13f
+                textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(textHex))
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(bgHex))
-                    cornerRadii = floatArrayOf(16f, 16f, 0f, 0f, 0f, 0f, 16f, 16f)
+                    cornerRadii = floatArrayOf(12f, 12f, 0f, 0f, 0f, 0f, 12f, 12f)
                 }
-                val lp = LinearLayout.LayoutParams(62, 86)
-                lp.setMargins(0, 4, 0, 4)
+                val lp = LinearLayout.LayoutParams(38, 74)
+                lp.setMargins(0, 3, 0, 3)
                 layoutParams = lp
                 setOnClickListener { onClick() }
             }
             col.addView(tv)
         }
 
+        if (AppPrefs.isFloatOn(this)) {
+            addTab("F", "#10B981", "#FFFFFF") {
+                if (annotCanvas == null) openAnnotation() else closeAnnotation()
+            }
+        }
         if (AppPrefs.isGoogleOn(this)) {
             addTab("G", "#2563EB", "#FFFFFF") {
                 if (googleWin == null) openGoogleWindow() else closeGoogleWindow()
@@ -202,15 +196,25 @@ class FloatingService : Service() {
         }
         if (AppPrefs.isLensOn(this)) {
             addTab("L", "#EA580C", "#FFFFFF") {
-                val i = Intent(this, ScreenCaptureActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (LensCaptureService.isProjectionReady) {
+                    val svc = Intent(this, LensCaptureService::class.java).apply {
+                        action = LensCaptureService.ACTION_CAPTURE_NOW
+                    }
+                    startForegroundService(svc)
+                } else {
+                    val i = Intent(this, ScreenCaptureActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
                 }
-                startActivity(i)
+            }
+        }
+        if (AppPrefs.isCalcOn(this)) {
+            addTab("C", "#8B5CF6", "#FFFFFF") {
+                if (calcWin == null) openCalcWindow() else closeCalcWindow()
             }
         }
         addTab("✖", "#1E293B", "#F87171") {
-            AppPrefs.setFloatOn(this, false)
-            AppPrefs.setCalcOn(this, false)
             stopSelf()
         }
 
@@ -223,7 +227,7 @@ class FloatingService : Service() {
         wm.addView(col, p)
     }
 
-    // 2. FLOATING ANNOTATION WINDOW + TOP BAR + BOTTOM LOCK
+    // 2. FLOATING ANNOTATION (Half-size compact buttons + Bottom Lock)
     private fun openAnnotation() {
         isLocked = false
         val canvas = AnnotationCanvasView(this)
@@ -232,30 +236,30 @@ class FloatingService : Service() {
         annotCanvasParams = cp
         wm.addView(canvas, cp)
 
-        // Top Floating Annotation Bar
         val barRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeRoundedBg(Color.parseColor("#EEFFFFFF"), 32f)
-            setPadding(16, 4, 16, 12)
-            elevation = 10f
+            background = makeRoundedBg(Color.parseColor("#EEFFFFFF"), 20f)
+            setPadding(8, 2, 8, 4)
+            elevation = 8f
         }
         val barParams = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 110
+            y = 95
         }
-        barRoot.addView(makeDragHandle(barRoot, barParams))
+        barRoot.addView(makeSlimDragHandle(barRoot, barParams))
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        // Half-size compact buttons
         fun iconBtn(symbol: String, onClick: () -> Unit): TextView {
             return TextView(this).apply {
                 text = symbol
-                textSize = 18f
+                textSize = 12f
                 gravity = Gravity.CENTER
-                setPadding(14, 8, 14, 8)
+                setPadding(8, 4, 8, 4)
                 setOnClickListener { onClick() }
             }
         }
@@ -266,17 +270,13 @@ class FloatingService : Service() {
         row.addView(iconBtn("🧽") { canvas.isEraser = true })
         row.addView(iconBtn("🗑️") { canvas.clearAll() })
         row.addView(iconBtn("👁️") { canvas.hideAnnotations = !canvas.hideAnnotations })
-        row.addView(iconBtn("✖️") {
-            AppPrefs.setFloatOn(this, false)
-            closeAnnotation()
-        })
-
+        row.addView(iconBtn("✖️") { closeAnnotation() })
         barRoot.addView(row)
 
-        // Opacity Slider
         val slider = SeekBar(this).apply {
             max = 200
             progress = AppPrefs.getSheetOpacity(this@FloatingService)
+            scaleY = 0.7f
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
                     canvas.sheetAlpha = p
@@ -291,27 +291,25 @@ class FloatingService : Service() {
         annotBarView = barRoot
         wm.addView(barRoot, barParams)
 
-        // Bottom Lock + Eye Pill (Niche ki or)
+        // Bottom Lock + Eye Pill
         val lockPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 40f)
-            setPadding(18, 10, 18, 10)
+            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 28f)
+            setPadding(12, 6, 12, 6)
             gravity = Gravity.CENTER_VERTICAL
         }
 
         val eyeQuick = TextView(this).apply {
             text = "👁️"
-            textSize = 20f
-            setPadding(12, 4, 16, 4)
-            setOnClickListener {
-                canvas.hideAnnotations = !canvas.hideAnnotations
-            }
+            textSize = 15f
+            setPadding(8, 2, 10, 2)
+            setOnClickListener { canvas.hideAnnotations = !canvas.hideAnnotations }
         }
 
         val lockBtn = TextView(this).apply {
             text = "🔓"
-            textSize = 20f
-            setPadding(12, 4, 12, 4)
+            textSize = 15f
+            setPadding(8, 2, 8, 2)
         }
 
         lockBtn.setOnClickListener {
@@ -335,8 +333,8 @@ class FloatingService : Service() {
 
         val lockParams = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply {
             gravity = Gravity.BOTTOM or Gravity.END
-            x = 28
-            y = 90
+            x = 24
+            y = 80
         }
         bottomLockView = lockPill
         wm.addView(lockPill, lockParams)
@@ -348,106 +346,84 @@ class FloatingService : Service() {
         bottomLockView?.let { safeRemove(it); bottomLockView = null }
     }
 
-    // 3. FLOATING GOOGLE WINDOW
+    // 3. GOOGLE WINDOW (Slim 30% header, All/Web search via udm=14, Copy selected/URL text)
     private fun openGoogleWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 140
+            y = 120
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeRoundedBg(Color.parseColor("#0F172A"), 28f)
-            setPadding(14, 4, 14, 14)
+            background = makeRoundedBg(Color.parseColor("#0F172A"), 20f)
+            setPadding(8, 2, 8, 8)
             elevation = 14f
         }
-        root.addView(makeDragHandle(root, p))
+        root.addView(makeSlimDragHandle(root, p))
 
-        // Header
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = "🌐 Google"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = TextView(this).apply {
-            text = "✖️"
-            textSize = 16f
-            setPadding(16, 6, 8, 6)
-            setOnClickListener { closeGoogleWindow() }
-        }
-        header.addView(title)
-        header.addView(closeBtn)
-        root.addView(header)
-
-        // Opacity Slider
-        val opSlider = SeekBar(this).apply {
-            max = 80
-            progress = 80
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, prog: Int, f: Boolean) {
-                    root.alpha = (prog + 20) / 100f
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        root.addView(opSlider)
-
-        // Search bar + Copy + Go
         val webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            isLongClickable = true
             webViewClient = WebViewClient()
-            loadUrl("https://www.google.com")
+            loadUrl("https://www.google.com/webhp?udm=14")
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
+        // Single ultra-slim search & control row
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 6, 0, 8)
+            setPadding(0, 2, 0, 4)
         }
         val searchInput = EditText(this).apply {
-            hint = "Search Google..."
+            hint = "Search Google (All)..."
+            textSize = 12f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#94A3B8"))
             setBackgroundColor(Color.parseColor("#1E293B"))
-            setPadding(16, 10, 16, 10)
+            setPadding(12, 6, 12, 6)
             isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val copyBtn = TextView(this).apply {
-            text = "📋"
-            textSize = 17f
-            setPadding(14, 10, 14, 10)
-            setOnClickListener {
-                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("URL", webView.url ?: searchInput.text.toString()))
-                Toast.makeText(this@FloatingService, "Copied!", Toast.LENGTH_SHORT).show()
-            }
-        }
         val goBtn = TextView(this).apply {
             text = "🔍"
-            textSize = 17f
-            setPadding(14, 10, 14, 10)
+            textSize = 14f
+            setPadding(10, 4, 10, 4)
             setOnClickListener {
                 val q = searchInput.text.toString().trim()
                 if (q.isNotEmpty()) {
-                    val url = if (q.startsWith("http")) q else "https://www.google.com/search?q=${android.net.Uri.encode(q)}"
+                    val url = if (q.startsWith("http")) q else "https://www.google.com/search?q=${android.net.Uri.encode(q)}&udm=14"
                     webView.loadUrl(url)
                 }
             }
         }
+        val copyBtn = TextView(this).apply {
+            text = "📋"
+            textSize = 14f
+            setPadding(8, 4, 8, 4)
+            setOnClickListener {
+                webView.evaluateJavascript("window.getSelection().toString()") { selected ->
+                    val cleaned = selected?.trim('"')?.replace("\\n", "\n") ?: ""
+                    val toCopy = if (cleaned.isNotBlank()) cleaned else (webView.url ?: searchInput.text.toString())
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("GoogleText", toCopy))
+                    Toast.makeText(this@FloatingService, "Copied!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✖️"
+            textSize = 13f
+            setPadding(8, 4, 4, 4)
+            setOnClickListener { closeGoogleWindow() }
+        }
+
         searchRow.addView(searchInput)
-        searchRow.addView(copyBtn)
         searchRow.addView(goBtn)
+        searchRow.addView(copyBtn)
+        searchRow.addView(closeBtn)
         root.addView(searchRow)
         root.addView(webView)
 
@@ -459,120 +435,123 @@ class FloatingService : Service() {
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. FLOATING NOTES WINDOW
+    // 4. NOTES WINDOW (Auto-expand 1 to max 5 lines, Copy button, Auto-save in unique folder on close)
     private fun openNotesWindow() {
-        val (w, h) = getWindowDimensions()
-        val p = overlayParams(w, h, true).apply {
+        val dm = resources.displayMetrics
+        val w = (dm.widthPixels * 0.88f).toInt()
+        val p = overlayParams(w, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 180
+            y = 140
         }
+
+        val timeStamp = SimpleDateFormat("ddMMM_HHmmss", Locale.getDefault()).format(Date())
+        activeNoteFolder = "Note_$timeStamp"
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeRoundedBg(AppPrefs.getNotesBgColor(this@FloatingService), 28f)
-            setPadding(16, 4, 16, 16)
+            background = makeRoundedBg(AppPrefs.getNotesBgColor(this@FloatingService), 20f)
+            setPadding(12, 2, 12, 8)
             elevation = 14f
         }
-        root.addView(makeDragHandle(root, p))
+        root.addView(makeSlimDragHandle(root, p))
 
-        val header = LinearLayout(this).apply {
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val folderInput = EditText(this).apply {
-            setText("General")
-            setTextColor(Color.parseColor("#FBBF24"))
-            textSize = 13f
-            background = null
-            isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = TextView(this).apply {
-            text = "✖️"
-            textSize = 16f
-            setPadding(16, 6, 8, 6)
-            setOnClickListener { closeNotesWindow() }
-        }
-        header.addView(folderInput)
-        header.addView(closeBtn)
-        root.addView(header)
 
         val noteEdit = EditText(this).apply {
-            hint = "Write quick note..."
+            hint = "Write a note..."
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#94A3B8"))
             textSize = AppPrefs.getNotesFontSize(this@FloatingService)
             background = null
+            minLines = 1
+            maxLines = 5
+            isVerticalScrollBarEnabled = true
             gravity = Gravity.TOP or Gravity.START
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            setPadding(4, 4, 8, 4)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        root.addView(noteEdit)
+        activeNoteEdit = noteEdit
 
-        val saveBtn = Button(this).apply {
-            text = "💾 Save Note"
-            setBackgroundColor(Color.parseColor("#2563EB"))
-            setTextColor(Color.WHITE)
+        val copyBtn = TextView(this).apply {
+            text = "📋"
+            textSize = 15f
+            setPadding(8, 4, 8, 4)
             setOnClickListener {
-                val txt = noteEdit.text.toString().trim()
+                val txt = noteEdit.text.toString()
                 if (txt.isNotEmpty()) {
-                    val list = AppPrefs.loadNotes(this@FloatingService)
-                    list.add(0, NoteItem(System.currentTimeMillis().toString(), folderInput.text.toString().ifBlank { "General" }, txt))
-                    AppPrefs.saveNotes(this@FloatingService, list)
-                    noteEdit.setText("")
-                    Toast.makeText(this@FloatingService, "Saved to ${folderInput.text}!", Toast.LENGTH_SHORT).show()
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("NoteText", txt))
+                    Toast.makeText(this@FloatingService, "Copied!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        root.addView(saveBtn)
+
+        val closeBtn = TextView(this).apply {
+            text = "✖️"
+            textSize = 14f
+            setPadding(8, 4, 4, 4)
+            setOnClickListener { closeNotesWindow() }
+        }
+
+        row.addView(noteEdit)
+        row.addView(copyBtn)
+        row.addView(closeBtn)
+        root.addView(row)
 
         notesWin = root
         wm.addView(root, p)
     }
 
+    private fun autoSaveActiveNote() {
+        val txt = activeNoteEdit?.text?.toString()?.trim() ?: ""
+        if (txt.isNotEmpty()) {
+            val list = AppPrefs.loadNotes(this)
+            list.add(0, NoteItem(System.currentTimeMillis().toString(), activeNoteFolder, txt))
+            AppPrefs.saveNotes(this, list)
+            activeNoteEdit?.setText("")
+        }
+    }
+
     private fun closeNotesWindow() {
+        autoSaveActiveNote()
+        activeNoteEdit = null
         notesWin?.let { safeRemove(it); notesWin = null }
     }
 
-    // 5. FLOATING CALCULATOR WORKSHEET WINDOW
+    // 5. FLOATING CALCULATOR WINDOW (Slim 30% header)
     private fun openCalcWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 160
+            y = 140
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeRoundedBg(Color.parseColor("#1E1E24"), 28f)
-            setPadding(10, 4, 10, 10)
+            background = makeRoundedBg(Color.parseColor("#1E1E24"), 20f)
+            setPadding(6, 2, 6, 6)
             elevation = 14f
         }
-        root.addView(makeDragHandle(root, p))
 
-        val header = LinearLayout(this).apply {
+        val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(10, 0, 10, 4)
         }
-        val title = TextView(this).apply {
-            text = "🧮 Worksheet Calculator"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+        val handle = makeSlimDragHandle(root, p).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = TextView(this).apply {
             text = "✖️"
-            textSize = 16f
-            setPadding(12, 4, 4, 4)
-            setOnClickListener {
-                AppPrefs.setCalcOn(this@FloatingService, false)
-                closeCalcWindow()
-            }
+            textSize = 13f
+            setPadding(10, 2, 6, 2)
+            setOnClickListener { closeCalcWindow() }
         }
-        header.addView(title)
-        header.addView(closeBtn)
-        root.addView(header)
+        topRow.addView(handle)
+        topRow.addView(closeBtn)
+        root.addView(topRow)
 
         val calcView = TapeCalculatorView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
