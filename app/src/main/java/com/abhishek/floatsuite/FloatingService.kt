@@ -122,7 +122,6 @@ class FloatingService : Service() {
         }
     }
 
-    // Ultra-slim 30% drag handle
     private fun makeSlimDragHandle(targetView: View, params: WindowManager.LayoutParams): View {
         val handleContainer = FrameLayout(this).apply {
             setPadding(0, 5, 0, 5)
@@ -158,7 +157,6 @@ class FloatingService : Service() {
         return handleContainer
     }
 
-    // Helper: Lock any floating window for background touch pass-through + show bottom unlock pill
     private fun lockWindow(
         targetView: View,
         targetParams: WindowManager.LayoutParams,
@@ -196,7 +194,7 @@ class FloatingService : Service() {
         wm.addView(pill, pillParams)
     }
 
-    // 1. RIGHT-EDGE DOCK (40% slimmer horizontally = 38px, only shows enabled modules)
+    // 1. RIGHT-EDGE DOCK
     private fun buildSideDock() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -234,7 +232,7 @@ class FloatingService : Service() {
         }
         if (AppPrefs.isNotesOn(this)) {
             addTab("N", "#F8FAFC", "#0F172A") {
-                if (notesWin == null) openNotesWindow() else closeNotesWindow()
+                toggleNotesMinimize()
             }
         }
         if (AppPrefs.isLensOn(this)) {
@@ -270,7 +268,7 @@ class FloatingService : Service() {
         wm.addView(col, p)
     }
 
-    // 2. FLOATING ANNOTATION (Half-size compact buttons + Bottom Lock)
+    // 2. FLOATING ANNOTATION
     private fun openAnnotation() {
         isLocked = false
         val canvas = AnnotationCanvasView(this)
@@ -387,7 +385,7 @@ class FloatingService : Service() {
         bottomLockView?.let { safeRemove(it); bottomLockView = null }
     }
 
-    // 3. GOOGLE WINDOW (Slim 30% header, All/Web udm=14, Copy, + Background Lock)
+    // 3. GOOGLE WINDOW
     private fun openGoogleWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -487,7 +485,21 @@ class FloatingService : Service() {
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. NOTES WINDOW (1-5 lines auto-expand, Copy, Auto-save unique folder, + Background Lock)
+    // 4. NOTES WINDOW (Minimize via 'N' keeps text in memory; '✖️' or toggle off saves & clears)
+    private fun toggleNotesMinimize() {
+        val win = notesWin
+        if (win == null) {
+            openNotesWindow()
+        } else if (win.visibility == View.VISIBLE) {
+            activeNoteEdit?.clearFocus()
+            win.visibility = View.GONE
+            notesUnlockPill?.visibility = View.GONE
+        } else {
+            win.visibility = View.VISIBLE
+            notesUnlockPill?.visibility = View.VISIBLE
+        }
+    }
+
     private fun openNotesWindow() {
         val dm = resources.displayMetrics
         val w = (dm.widthPixels * 0.88f).toInt()
@@ -586,7 +598,7 @@ class FloatingService : Service() {
         notesWin?.let { safeRemove(it); notesWin = null }
     }
 
-    // 5. FLOATING CALCULATOR WINDOW (Slim 30% header + Background Lock)
+    // 5. FLOATING CALCULATOR WINDOW
     private fun openCalcWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
