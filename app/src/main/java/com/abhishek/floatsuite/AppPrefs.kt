@@ -9,11 +9,13 @@ data class NoteItem(
     val id: String,
     var folder: String,
     var content: String,
-    var isDeleted: Boolean = false
+    var isDeleted: Boolean = false,
+    var timestamp: Long = System.currentTimeMillis()
 )
 
 object AppPrefs {
     private const val PREF_NAME = "floatsuite_prefs"
+    private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
@@ -50,7 +52,6 @@ object AppPrefs {
     fun getSheetOpacity(ctx: Context) = prefs(ctx).getInt("sheet_opacity", 15)
     fun setSheetOpacity(ctx: Context, v: Int) = prefs(ctx).edit().putInt("sheet_opacity", v).apply()
 
-    // Lock behavior: true = Auto-hide annotation on Lock, false = Manual Eye control
     fun isAutoHideOnLock(ctx: Context) = prefs(ctx).getBoolean("auto_hide_lock", false)
     fun setAutoHideOnLock(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("auto_hide_lock", v).apply()
 
@@ -61,26 +62,35 @@ object AppPrefs {
     fun getNotesBgColor(ctx: Context) = prefs(ctx).getInt("notes_bg_color", 0xFF1E293B.toInt())
     fun setNotesBgColor(ctx: Context, v: Int) = prefs(ctx).edit().putInt("notes_bg_color", v).apply()
 
-    // Notes Storage (Internal JSON)
+    // Notes Storage (Internal JSON + Automatic 7-Day Purge)
     private fun notesFile(ctx: Context) = File(ctx.filesDir, "notes_db.json")
 
     fun loadNotes(ctx: Context): MutableList<NoteItem> {
         val list = mutableListOf<NoteItem>()
         val f = notesFile(ctx)
         if (!f.exists()) return list
+        val now = System.currentTimeMillis()
+        var purged = false
         return try {
             val arr = JSONArray(f.readText())
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val ts = o.optLong("ts", now)
+                if (now - ts > SEVEN_DAYS_MS) {
+                    purged = true
+                    continue
+                }
                 list.add(
                     NoteItem(
                         o.getString("id"),
                         o.optString("folder", "General"),
                         o.optString("content", ""),
-                        o.optBoolean("deleted", false)
+                        o.optBoolean("deleted", false),
+                        ts
                     )
                 )
             }
+            if (purged) saveNotes(ctx, list)
             list
         } catch (_: Exception) {
             list
@@ -95,9 +105,26 @@ object AppPrefs {
             o.put("folder", n.folder)
             o.put("content", n.content)
             o.put("deleted", n.isDeleted)
+            o.put("ts", n.timestamp)
             arr.put(o)
         }
         notesFile(ctx).writeText(arr.toString())
+    }
+
+    // Live history upsert: never erases saved history when user clears text
+    fun upsertNoteHistory(ctx: Context, id: String, folder: String, content: String) {
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return
+        val list = loadNotes(ctx)
+        val existing = list.find { it.id == id }
+        val now = System.currentTimeMillis()
+        if (existing != null) {
+            existing.content = trimmed
+            existing.timestamp = now
+        } else {
+            list.add(0, NoteItem(id, folder, trimmed, false, now))
+        }
+        saveNotes(ctx, list)
     }
 
     // Calculator Pages Storage

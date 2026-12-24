@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.*
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,6 +42,7 @@ class FloatingService : Service() {
     private var notesWin: View? = null
     private var notesUnlockPill: View? = null
     private var activeNoteEdit: EditText? = null
+    private var activeNoteId: String = ""
     private var activeNoteFolder: String = "Note"
 
     private var calcWin: View? = null
@@ -485,7 +488,14 @@ class FloatingService : Service() {
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. NOTES WINDOW (Minimize via 'N' keeps text in memory; '✖️' or toggle off saves & clears)
+    // 4. NOTES WINDOW (Minimize keeps text in memory + Live History auto-saved for 7 days)
+    private fun startNewNoteSession() {
+        val now = System.currentTimeMillis()
+        activeNoteId = now.toString()
+        val timeStamp = SimpleDateFormat("ddMMM_HHmmss", Locale.getDefault()).format(Date(now))
+        activeNoteFolder = "Note_$timeStamp"
+    }
+
     private fun toggleNotesMinimize() {
         val win = notesWin
         if (win == null) {
@@ -508,8 +518,7 @@ class FloatingService : Service() {
             y = 140
         }
 
-        val timeStamp = SimpleDateFormat("ddMMM_HHmmss", Locale.getDefault()).format(Date())
-        activeNoteFolder = "Note_$timeStamp"
+        startNewNoteSession()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -537,6 +546,21 @@ class FloatingService : Service() {
             setPadding(4, 4, 6, 4)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+
+        // Live history watcher: preserves everything typed even if cleared from front
+        noteEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val txt = s?.toString()?.trim() ?: ""
+                if (txt.isNotEmpty()) {
+                    AppPrefs.upsertNoteHistory(this@FloatingService, activeNoteId, activeNoteFolder, txt)
+                } else {
+                    // User cleared the front box -> keep old entry in history and start a fresh ID for next typing
+                    startNewNoteSession()
+                }
+            }
+        })
         activeNoteEdit = noteEdit
 
         val copyBtn = TextView(this).apply {
@@ -581,18 +605,7 @@ class FloatingService : Service() {
         wm.addView(root, p)
     }
 
-    private fun autoSaveActiveNote() {
-        val txt = activeNoteEdit?.text?.toString()?.trim() ?: ""
-        if (txt.isNotEmpty()) {
-            val list = AppPrefs.loadNotes(this)
-            list.add(0, NoteItem(System.currentTimeMillis().toString(), activeNoteFolder, txt))
-            AppPrefs.saveNotes(this, list)
-            activeNoteEdit?.setText("")
-        }
-    }
-
     private fun closeNotesWindow() {
-        autoSaveActiveNote()
         activeNoteEdit = null
         notesUnlockPill?.let { safeRemove(it); notesUnlockPill = null }
         notesWin?.let { safeRemove(it); notesWin = null }
