@@ -35,10 +35,15 @@ class FloatingService : Service() {
     private var isLocked = false
 
     private var googleWin: View? = null
+    private var googleUnlockPill: View? = null
+
     private var notesWin: View? = null
+    private var notesUnlockPill: View? = null
     private var activeNoteEdit: EditText? = null
     private var activeNoteFolder: String = "Note"
+
     private var calcWin: View? = null
+    private var calcUnlockPill: View? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -153,6 +158,44 @@ class FloatingService : Service() {
         return handleContainer
     }
 
+    // Helper: Lock any floating window for background touch pass-through + show bottom unlock pill
+    private fun lockWindow(
+        targetView: View,
+        targetParams: WindowManager.LayoutParams,
+        badge: String,
+        yOffset: Int,
+        onPillCreated: (View) -> Unit,
+        onUnlocked: () -> Unit
+    ) {
+        targetParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        try { wm.updateViewLayout(targetView, targetParams) } catch (_: Exception) {}
+
+        val pill = TextView(this).apply {
+            text = "🔒 $badge"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 28f)
+            setPadding(18, 10, 18, 10)
+            elevation = 16f
+        }
+        val pillParams = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = 24
+            y = yOffset
+        }
+
+        pill.setOnClickListener {
+            targetParams.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            try { wm.updateViewLayout(targetView, targetParams) } catch (_: Exception) {}
+            safeRemove(pill)
+            onUnlocked()
+        }
+
+        onPillCreated(pill)
+        wm.addView(pill, pillParams)
+    }
+
     // 1. RIGHT-EDGE DOCK (40% slimmer horizontally = 38px, only shows enabled modules)
     private fun buildSideDock() {
         val col = LinearLayout(this).apply {
@@ -253,7 +296,6 @@ class FloatingService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        // Half-size compact buttons
         fun iconBtn(symbol: String, onClick: () -> Unit): TextView {
             return TextView(this).apply {
                 text = symbol
@@ -291,7 +333,6 @@ class FloatingService : Service() {
         annotBarView = barRoot
         wm.addView(barRoot, barParams)
 
-        // Bottom Lock + Eye Pill
         val lockPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = makeRoundedBg(Color.parseColor("#DD0F172A"), 28f)
@@ -346,7 +387,7 @@ class FloatingService : Service() {
         bottomLockView?.let { safeRemove(it); bottomLockView = null }
     }
 
-    // 3. GOOGLE WINDOW (Slim 30% header, All/Web search via udm=14, Copy selected/URL text)
+    // 3. GOOGLE WINDOW (Slim 30% header, All/Web udm=14, Copy, + Background Lock)
     private fun openGoogleWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -371,7 +412,6 @@ class FloatingService : Service() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Single ultra-slim search & control row
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -390,7 +430,7 @@ class FloatingService : Service() {
         val goBtn = TextView(this).apply {
             text = "🔍"
             textSize = 14f
-            setPadding(10, 4, 10, 4)
+            setPadding(8, 4, 8, 4)
             setOnClickListener {
                 val q = searchInput.text.toString().trim()
                 if (q.isNotEmpty()) {
@@ -402,7 +442,7 @@ class FloatingService : Service() {
         val copyBtn = TextView(this).apply {
             text = "📋"
             textSize = 14f
-            setPadding(8, 4, 8, 4)
+            setPadding(6, 4, 6, 4)
             setOnClickListener {
                 webView.evaluateJavascript("window.getSelection().toString()") { selected ->
                     val cleaned = selected?.trim('"')?.replace("\\n", "\n") ?: ""
@@ -413,16 +453,27 @@ class FloatingService : Service() {
                 }
             }
         }
+        val lockBtn = TextView(this).apply {
+            text = "🔓"
+            textSize = 14f
+            setPadding(6, 4, 6, 4)
+            setOnClickListener {
+                if (googleUnlockPill == null) {
+                    lockWindow(root, p, "G", 150, { googleUnlockPill = it }, { googleUnlockPill = null })
+                }
+            }
+        }
         val closeBtn = TextView(this).apply {
             text = "✖️"
             textSize = 13f
-            setPadding(8, 4, 4, 4)
+            setPadding(6, 4, 4, 4)
             setOnClickListener { closeGoogleWindow() }
         }
 
         searchRow.addView(searchInput)
         searchRow.addView(goBtn)
         searchRow.addView(copyBtn)
+        searchRow.addView(lockBtn)
         searchRow.addView(closeBtn)
         root.addView(searchRow)
         root.addView(webView)
@@ -432,10 +483,11 @@ class FloatingService : Service() {
     }
 
     private fun closeGoogleWindow() {
+        googleUnlockPill?.let { safeRemove(it); googleUnlockPill = null }
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. NOTES WINDOW (Auto-expand 1 to max 5 lines, Copy button, Auto-save in unique folder on close)
+    // 4. NOTES WINDOW (1-5 lines auto-expand, Copy, Auto-save unique folder, + Background Lock)
     private fun openNotesWindow() {
         val dm = resources.displayMetrics
         val w = (dm.widthPixels * 0.88f).toInt()
@@ -470,15 +522,15 @@ class FloatingService : Service() {
             maxLines = 5
             isVerticalScrollBarEnabled = true
             gravity = Gravity.TOP or Gravity.START
-            setPadding(4, 4, 8, 4)
+            setPadding(4, 4, 6, 4)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         activeNoteEdit = noteEdit
 
         val copyBtn = TextView(this).apply {
             text = "📋"
-            textSize = 15f
-            setPadding(8, 4, 8, 4)
+            textSize = 14f
+            setPadding(6, 4, 6, 4)
             setOnClickListener {
                 val txt = noteEdit.text.toString()
                 if (txt.isNotEmpty()) {
@@ -489,15 +541,27 @@ class FloatingService : Service() {
             }
         }
 
+        val lockBtn = TextView(this).apply {
+            text = "🔓"
+            textSize = 14f
+            setPadding(6, 4, 6, 4)
+            setOnClickListener {
+                if (notesUnlockPill == null) {
+                    lockWindow(root, p, "N", 220, { notesUnlockPill = it }, { notesUnlockPill = null })
+                }
+            }
+        }
+
         val closeBtn = TextView(this).apply {
             text = "✖️"
-            textSize = 14f
-            setPadding(8, 4, 4, 4)
+            textSize = 13f
+            setPadding(6, 4, 4, 4)
             setOnClickListener { closeNotesWindow() }
         }
 
         row.addView(noteEdit)
         row.addView(copyBtn)
+        row.addView(lockBtn)
         row.addView(closeBtn)
         root.addView(row)
 
@@ -518,10 +582,11 @@ class FloatingService : Service() {
     private fun closeNotesWindow() {
         autoSaveActiveNote()
         activeNoteEdit = null
+        notesUnlockPill?.let { safeRemove(it); notesUnlockPill = null }
         notesWin?.let { safeRemove(it); notesWin = null }
     }
 
-    // 5. FLOATING CALCULATOR WINDOW (Slim 30% header)
+    // 5. FLOATING CALCULATOR WINDOW (Slim 30% header + Background Lock)
     private fun openCalcWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -543,13 +608,24 @@ class FloatingService : Service() {
         val handle = makeSlimDragHandle(root, p).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val lockBtn = TextView(this).apply {
+            text = "🔓"
+            textSize = 13f
+            setPadding(8, 2, 8, 2)
+            setOnClickListener {
+                if (calcUnlockPill == null) {
+                    lockWindow(root, p, "C", 290, { calcUnlockPill = it }, { calcUnlockPill = null })
+                }
+            }
+        }
         val closeBtn = TextView(this).apply {
             text = "✖️"
             textSize = 13f
-            setPadding(10, 2, 6, 2)
+            setPadding(8, 2, 6, 2)
             setOnClickListener { closeCalcWindow() }
         }
         topRow.addView(handle)
+        topRow.addView(lockBtn)
         topRow.addView(closeBtn)
         root.addView(topRow)
 
@@ -563,6 +639,7 @@ class FloatingService : Service() {
     }
 
     private fun closeCalcWindow() {
+        calcUnlockPill?.let { safeRemove(it); calcUnlockPill = null }
         calcWin?.let { safeRemove(it); calcWin = null }
     }
 
