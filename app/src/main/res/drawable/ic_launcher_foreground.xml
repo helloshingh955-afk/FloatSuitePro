@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Classic Overlapping Floating Window Frame -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M28,32 L72,32 Q76,32 76,36 L76,66 Q76,70 72,70 L28,70 Q24,70 24,66 L24,36 Q24,32 28,32 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M36,42 L80,42 Q84,42 84,46 L84,74 Q84,78 80,78 L36,78 Q32,78 32,74 L32,46 Q32,42 36,42 Z" />
+    <!-- Top Handle Bar -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M50,47 L66,47 Q67,47 67,48.5 Q67,50 66,50 L50,50 Q49,50 49,48.5 Q49,47 50,47 Z" />
+    <!-- Minimal Accent Line -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M42,58 L74,58 L74,62 L42,62 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M42,66 L62,66 L62,70 L42,70 Z" />
+</vector>
