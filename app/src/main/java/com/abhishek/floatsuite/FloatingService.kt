@@ -38,16 +38,16 @@ class FloatingService : Service() {
     private var isLocked = false
 
     private var googleWin: View? = null
-    private var googleUnlockPill: View? = null
+    private var googleLockPill: View? = null
 
     private var notesWin: View? = null
-    private var notesUnlockPill: View? = null
+    private var notesLockPill: View? = null
     private var activeNoteEdit: EditText? = null
     private var activeNoteId: String = ""
     private var activeNoteFolder: String = "Note"
 
     private var calcWin: View? = null
-    private var calcUnlockPill: View? = null
+    private var calcLockPill: View? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -189,20 +189,16 @@ class FloatingService : Service() {
         }
     }
 
-    // 1.25x larger bottom unlock pill
-    private fun lockWindow(
+    // Single Lock/Unlock toggle pill at bottom-right (1.25x size)
+    private fun attachSingleLockToggle(
         targetView: View,
         targetParams: WindowManager.LayoutParams,
         badge: String,
-        yOffset: Int,
-        onPillCreated: (View) -> Unit,
-        onUnlocked: () -> Unit
-    ) {
-        targetParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        try { wm.updateViewLayout(targetView, targetParams) } catch (_: Exception) {}
-
+        yOffset: Int
+    ): View {
+        var locked = false
         val pill = TextView(this).apply {
-            text = "🔒 $badge"
+            text = "🔓 $badge"
             textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -217,14 +213,18 @@ class FloatingService : Service() {
         }
 
         pill.setOnClickListener {
-            targetParams.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            locked = !locked
+            pill.text = if (locked) "🔒 $badge" else "🔓 $badge"
+            targetParams.flags = if (locked) {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            } else {
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            }
             try { wm.updateViewLayout(targetView, targetParams) } catch (_: Exception) {}
-            safeRemove(pill)
-            onUnlocked()
         }
 
-        onPillCreated(pill)
         wm.addView(pill, pillParams)
+        return pill
     }
 
     // 1. RIGHT-EDGE DOCK
@@ -301,7 +301,7 @@ class FloatingService : Service() {
         wm.addView(col, p)
     }
 
-    // 2. FLOATING ANNOTATION (1.25x larger bottom Lock button)
+    // 2. FLOATING ANNOTATION
     private fun openAnnotation() {
         isLocked = false
         val canvas = AnnotationCanvasView(this)
@@ -418,7 +418,7 @@ class FloatingService : Service() {
         bottomLockView?.let { safeRemove(it); bottomLockView = null }
     }
 
-    // 3. GOOGLE WINDOW (Bottom 0.3cm 0%-100% opacity slider + 1.25x Lock button)
+    // 3. GOOGLE WINDOW (Only bottom single Lock/Unlock toggle)
     private fun openGoogleWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -484,16 +484,6 @@ class FloatingService : Service() {
                 }
             }
         }
-        val lockBtn = TextView(this).apply {
-            text = "🔓"
-            textSize = 17.5f
-            setPadding(8, 4, 8, 4)
-            setOnClickListener {
-                if (googleUnlockPill == null) {
-                    lockWindow(root, p, "G", 160, { googleUnlockPill = it }, { googleUnlockPill = null })
-                }
-            }
-        }
         val closeBtn = TextView(this).apply {
             text = "✖️"
             textSize = 13f
@@ -504,7 +494,6 @@ class FloatingService : Service() {
         searchRow.addView(searchInput)
         searchRow.addView(goBtn)
         searchRow.addView(copyBtn)
-        searchRow.addView(lockBtn)
         searchRow.addView(closeBtn)
         root.addView(searchRow)
         root.addView(webView)
@@ -512,14 +501,15 @@ class FloatingService : Service() {
 
         googleWin = root
         wm.addView(root, p)
+        googleLockPill = attachSingleLockToggle(root, p, "G", 160)
     }
 
     private fun closeGoogleWindow() {
-        googleUnlockPill?.let { safeRemove(it); googleUnlockPill = null }
+        googleLockPill?.let { safeRemove(it); googleLockPill = null }
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. NOTES WINDOW (1.25x Lock button)
+    // 4. NOTES WINDOW (Only bottom single Lock/Unlock toggle)
     private fun startNewNoteSession() {
         val now = System.currentTimeMillis()
         activeNoteId = now.toString()
@@ -534,10 +524,10 @@ class FloatingService : Service() {
         } else if (win.visibility == View.VISIBLE) {
             activeNoteEdit?.clearFocus()
             win.visibility = View.GONE
-            notesUnlockPill?.visibility = View.GONE
+            notesLockPill?.visibility = View.GONE
         } else {
             win.visibility = View.VISIBLE
-            notesUnlockPill?.visibility = View.VISIBLE
+            notesLockPill?.visibility = View.VISIBLE
         }
     }
 
@@ -606,17 +596,6 @@ class FloatingService : Service() {
             }
         }
 
-        val lockBtn = TextView(this).apply {
-            text = "🔓"
-            textSize = 17.5f
-            setPadding(8, 4, 8, 4)
-            setOnClickListener {
-                if (notesUnlockPill == null) {
-                    lockWindow(root, p, "N", 240, { notesUnlockPill = it }, { notesUnlockPill = null })
-                }
-            }
-        }
-
         val closeBtn = TextView(this).apply {
             text = "✖️"
             textSize = 13f
@@ -626,21 +605,21 @@ class FloatingService : Service() {
 
         row.addView(noteEdit)
         row.addView(copyBtn)
-        row.addView(lockBtn)
         row.addView(closeBtn)
         root.addView(row)
 
         notesWin = root
         wm.addView(root, p)
+        notesLockPill = attachSingleLockToggle(root, p, "N", 240)
     }
 
     private fun closeNotesWindow() {
         activeNoteEdit = null
-        notesUnlockPill?.let { safeRemove(it); notesUnlockPill = null }
+        notesLockPill?.let { safeRemove(it); notesLockPill = null }
         notesWin?.let { safeRemove(it); notesWin = null }
     }
 
-    // 5. FLOATING CALCULATOR WINDOW (Bottom 0.3cm 0%-100% opacity slider + 1.25x Lock button)
+    // 5. FLOATING CALCULATOR WINDOW (Only bottom single Lock/Unlock toggle)
     private fun openCalcWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -662,16 +641,6 @@ class FloatingService : Service() {
         val handle = makeSlimDragHandle(root, p).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val lockBtn = TextView(this).apply {
-            text = "🔓"
-            textSize = 16.5f
-            setPadding(10, 3, 10, 3)
-            setOnClickListener {
-                if (calcUnlockPill == null) {
-                    lockWindow(root, p, "C", 320, { calcUnlockPill = it }, { calcUnlockPill = null })
-                }
-            }
-        }
         val closeBtn = TextView(this).apply {
             text = "✖️"
             textSize = 13f
@@ -679,7 +648,6 @@ class FloatingService : Service() {
             setOnClickListener { closeCalcWindow() }
         }
         topRow.addView(handle)
-        topRow.addView(lockBtn)
         topRow.addView(closeBtn)
         root.addView(topRow)
 
@@ -691,10 +659,11 @@ class FloatingService : Service() {
 
         calcWin = root
         wm.addView(root, p)
+        calcLockPill = attachSingleLockToggle(root, p, "C", 320)
     }
 
     private fun closeCalcWindow() {
-        calcUnlockPill?.let { safeRemove(it); calcUnlockPill = null }
+        calcLockPill?.let { safeRemove(it); calcLockPill = null }
         calcWin?.let { safeRemove(it); calcWin = null }
     }
 
