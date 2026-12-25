@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.*
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -160,6 +161,35 @@ class FloatingService : Service() {
         return handleContainer
     }
 
+    // Bottom 0.3cm (3mm) max thickness opacity slider (0% to 100%)
+    private fun makeBottomOpacitySlider(targetView: View): SeekBar {
+        val max3mmPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_MM, 3f, resources.displayMetrics
+        ).toInt().coerceAtLeast(10)
+
+        return SeekBar(this).apply {
+            max = 100
+            progress = 100
+            setPadding(8, 0, 8, 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, max3mmPx).apply {
+                topMargin = 4
+            }
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#38BDF8"))
+                setSize(max3mmPx, max3mmPx)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
+                    targetView.alpha = p / 100f
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+    }
+
+    // 1.25x larger bottom unlock pill
     private fun lockWindow(
         targetView: View,
         targetParams: WindowManager.LayoutParams,
@@ -173,11 +203,11 @@ class FloatingService : Service() {
 
         val pill = TextView(this).apply {
             text = "🔒 $badge"
-            textSize = 13f
+            textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 28f)
-            setPadding(18, 10, 18, 10)
+            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 34f)
+            setPadding(22, 13, 22, 13)
             elevation = 16f
         }
         val pillParams = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply {
@@ -271,7 +301,7 @@ class FloatingService : Service() {
         wm.addView(col, p)
     }
 
-    // 2. FLOATING ANNOTATION
+    // 2. FLOATING ANNOTATION (1.25x larger bottom Lock button)
     private fun openAnnotation() {
         isLocked = false
         val canvas = AnnotationCanvasView(this)
@@ -336,22 +366,22 @@ class FloatingService : Service() {
 
         val lockPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 28f)
-            setPadding(12, 6, 12, 6)
+            background = makeRoundedBg(Color.parseColor("#DD0F172A"), 34f)
+            setPadding(15, 8, 15, 8)
             gravity = Gravity.CENTER_VERTICAL
         }
 
         val eyeQuick = TextView(this).apply {
             text = "👁️"
-            textSize = 15f
-            setPadding(8, 2, 10, 2)
+            textSize = 17f
+            setPadding(10, 3, 12, 3)
             setOnClickListener { canvas.hideAnnotations = !canvas.hideAnnotations }
         }
 
         val lockBtn = TextView(this).apply {
             text = "🔓"
-            textSize = 15f
-            setPadding(8, 2, 8, 2)
+            textSize = 19f
+            setPadding(10, 3, 10, 3)
         }
 
         lockBtn.setOnClickListener {
@@ -388,7 +418,7 @@ class FloatingService : Service() {
         bottomLockView?.let { safeRemove(it); bottomLockView = null }
     }
 
-    // 3. GOOGLE WINDOW
+    // 3. GOOGLE WINDOW (Bottom 0.3cm 0%-100% opacity slider + 1.25x Lock button)
     private fun openGoogleWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -399,7 +429,7 @@ class FloatingService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeRoundedBg(Color.parseColor("#0F172A"), 20f)
-            setPadding(8, 2, 8, 8)
+            setPadding(8, 2, 8, 6)
             elevation = 14f
         }
         root.addView(makeSlimDragHandle(root, p))
@@ -456,11 +486,11 @@ class FloatingService : Service() {
         }
         val lockBtn = TextView(this).apply {
             text = "🔓"
-            textSize = 14f
-            setPadding(6, 4, 6, 4)
+            textSize = 17.5f
+            setPadding(8, 4, 8, 4)
             setOnClickListener {
                 if (googleUnlockPill == null) {
-                    lockWindow(root, p, "G", 150, { googleUnlockPill = it }, { googleUnlockPill = null })
+                    lockWindow(root, p, "G", 160, { googleUnlockPill = it }, { googleUnlockPill = null })
                 }
             }
         }
@@ -478,6 +508,7 @@ class FloatingService : Service() {
         searchRow.addView(closeBtn)
         root.addView(searchRow)
         root.addView(webView)
+        root.addView(makeBottomOpacitySlider(root))
 
         googleWin = root
         wm.addView(root, p)
@@ -488,7 +519,7 @@ class FloatingService : Service() {
         googleWin?.let { safeRemove(it); googleWin = null }
     }
 
-    // 4. NOTES WINDOW (Minimize keeps text in memory + Live History auto-saved for 7 days)
+    // 4. NOTES WINDOW (1.25x Lock button)
     private fun startNewNoteSession() {
         val now = System.currentTimeMillis()
         activeNoteId = now.toString()
@@ -547,7 +578,6 @@ class FloatingService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        // Live history watcher: preserves everything typed even if cleared from front
         noteEdit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -556,7 +586,6 @@ class FloatingService : Service() {
                 if (txt.isNotEmpty()) {
                     AppPrefs.upsertNoteHistory(this@FloatingService, activeNoteId, activeNoteFolder, txt)
                 } else {
-                    // User cleared the front box -> keep old entry in history and start a fresh ID for next typing
                     startNewNoteSession()
                 }
             }
@@ -579,11 +608,11 @@ class FloatingService : Service() {
 
         val lockBtn = TextView(this).apply {
             text = "🔓"
-            textSize = 14f
-            setPadding(6, 4, 6, 4)
+            textSize = 17.5f
+            setPadding(8, 4, 8, 4)
             setOnClickListener {
                 if (notesUnlockPill == null) {
-                    lockWindow(root, p, "N", 220, { notesUnlockPill = it }, { notesUnlockPill = null })
+                    lockWindow(root, p, "N", 240, { notesUnlockPill = it }, { notesUnlockPill = null })
                 }
             }
         }
@@ -611,7 +640,7 @@ class FloatingService : Service() {
         notesWin?.let { safeRemove(it); notesWin = null }
     }
 
-    // 5. FLOATING CALCULATOR WINDOW
+    // 5. FLOATING CALCULATOR WINDOW (Bottom 0.3cm 0%-100% opacity slider + 1.25x Lock button)
     private fun openCalcWindow() {
         val (w, h) = getWindowDimensions()
         val p = overlayParams(w, h, true).apply {
@@ -635,11 +664,11 @@ class FloatingService : Service() {
         }
         val lockBtn = TextView(this).apply {
             text = "🔓"
-            textSize = 13f
-            setPadding(8, 2, 8, 2)
+            textSize = 16.5f
+            setPadding(10, 3, 10, 3)
             setOnClickListener {
                 if (calcUnlockPill == null) {
-                    lockWindow(root, p, "C", 290, { calcUnlockPill = it }, { calcUnlockPill = null })
+                    lockWindow(root, p, "C", 320, { calcUnlockPill = it }, { calcUnlockPill = null })
                 }
             }
         }
@@ -658,6 +687,7 @@ class FloatingService : Service() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         root.addView(calcView)
+        root.addView(makeBottomOpacitySlider(root))
 
         calcWin = root
         wm.addView(root, p)
